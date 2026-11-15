@@ -1,0 +1,317 @@
+"""Pizza Day! - a mouse-controlled 2D cooking game made with Pygame."""
+
+import math
+import random
+import time
+from pathlib import Path
+
+import pygame
+
+from content import INTRO_MESSAGES, PALETTE
+from engine import Pizza, new_game
+
+
+W, H = 1280, 800
+WINDOW_SIZE = (1100, 688)
+P = PALETTE
+INK, MUTED, BORDER = P["ink"], P["muted"], P["border"]
+WHITE, BG, PANEL = (255, 255, 255), P["background"], P["panel"]
+PINK, DARK_PINK = P["pink"], P["pink_dark"]
+
+
+class PizzaDay:
+    def __init__(self):
+        pygame.init()
+        self.display = pygame.display.set_mode(WINDOW_SIZE)
+        pygame.display.set_caption("Pizza Day! | A cozy pizza shop")
+        try:
+            icon_path = Path(__file__).parent / "assets" / "icon.png"
+            pygame.display.set_icon(pygame.image.load(icon_path))
+        except (OSError, pygame.error):
+            pass
+
+        self.canvas = pygame.Surface((W, H))
+        self.clock = pygame.time.Clock()
+        self.fonts = {}
+        self.rng = random.Random()
+        self.petals = [
+            (self.rng.randrange(W), self.rng.randrange(H), self.rng.random())
+            for _ in range(30)
+        ]
+        self.buttons = []
+        self.mouse = (0, 0)
+        self.in_main_menu = True
+        self.help_visible = False
+        self.menu_relaxed = True
+        self.state = new_game()
+        self.menu_pizza = Pizza(
+            sauce=1.0,
+            cheese=1.0,
+            toppings=[
+                ("basil", -0.3, -0.3),
+                ("pepperoni", 0.3, 0.1),
+                ("mushroom", -0.25, 0.4),
+                ("olive", 0.2, -0.4),
+                ("pepper", 0.1, 0.45),
+                ("corn", -0.2, 0.0),
+            ],
+            status="ready",
+            bake_seconds=5.5,
+        )
+
+    def font(self, size: int, bold: bool = False):
+        key = (size, bold)
+        if key not in self.fonts:
+            for name in ("dejavusans", "arial", "sans"):
+                f = pygame.font.SysFont(name, size, bold=bold)
+                if f:
+                    self.fonts[key] = f
+                    break
+        return self.fonts[key]
+
+    def text(self, message, x, y, size=20, color=INK, bold=False, align="left"):
+        rendered = self.font(size, bold).render(str(message), True, color)
+        rect = rendered.get_rect()
+        if align == "center":
+            rect.midtop = (int(x), int(y))
+        elif align == "right":
+            rect.topright = (int(x), int(y))
+        else:
+            rect.topleft = (int(x), int(y))
+        self.canvas.blit(rendered, rect)
+        return rect
+
+    def panel(self, r, color=PANEL, radius=23, shadow=True, border=None):
+        rect = pygame.Rect(r)
+        if shadow:
+            pygame.draw.rect(self.canvas, (232, 219, 214), rect.move(0, 6), border_radius=radius)
+        pygame.draw.rect(self.canvas, color, rect, border_radius=radius)
+        if border is not None:
+            pygame.draw.rect(self.canvas, border, rect, width=2, border_radius=radius)
+
+    def button(self, label, rect, action, color=WHITE, text_color=INK, font_size=18,
+               border=BORDER, enabled=True, selected=False):
+        rect = pygame.Rect(rect)
+        hovered = rect.collidepoint(self.mouse)
+        paint_color = color
+        if selected:
+            paint_color = (255, 223, 225)
+            border = PINK
+        elif hovered and enabled:
+            paint_color = (255, 239, 231) if color == WHITE else tuple(max(0, z-9) for z in color)
+        if not enabled:
+            paint_color = (239, 231, 226)
+            text_color = (174, 155, 154)
+        pygame.draw.rect(self.canvas, paint_color, rect, border_radius=min(17, rect.h // 3))
+        if border:
+            pygame.draw.rect(self.canvas, border, rect, 2, border_radius=min(17, rect.h // 3))
+        self.text(label, rect.centerx, rect.centery - font_size // 2 - 2,
+                  font_size, text_color, bold=True, align="center")
+        if enabled:
+            self.buttons.append((rect, action))
+
+    def background(self):
+        self.canvas.fill(BG)
+        pygame.draw.circle(self.canvas, (255, 238, 224), (1135, 50), 235)
+        pygame.draw.circle(self.canvas, (255, 229, 229), (25, 725), 220)
+        for x in range(20, W, 46):
+            for y in range(18, H, 46):
+                pygame.draw.circle(self.canvas, (245, 224, 216), (x, y), 2)
+        # Animated drifting petals give the static UI a little life.
+        t = time.monotonic()
+        for x, y, speed in self.petals:
+            px = int((x + math.sin(t * (0.3 + speed) + y) * 9) % W)
+            py = int((y + t * (4 + speed * 8)) % H)
+            pygame.draw.ellipse(self.canvas, (248, 217, 218), (px, py, 8, 5))
+
+    def pizza(self, cx, cy, radius, pizza=None, decor=False):
+        p = pizza or self.state.pizza
+        radius = int(radius)
+        pygame.draw.ellipse(self.canvas, (228, 203, 179), (cx-radius-21, cy+radius-5, 2*radius+42, 32))
+        pygame.draw.circle(self.canvas, (242, 221, 194), (cx, cy), radius + 17)
+        pygame.draw.circle(self.canvas, (210, 147, 85), (cx, cy), radius + 8)
+        pygame.draw.circle(self.canvas, (247, 196, 118), (cx, cy), radius + 2)
+        pygame.draw.circle(self.canvas, (255, 223, 154), (cx, cy), radius - 12)
+        # Dough freckles are deterministic across frames.
+        rnd = random.Random(329)
+        for _ in range(45):
+            a, d = rnd.random() * math.tau, rnd.random() * (radius - 10)
+            px = cx + int(d * math.cos(a)); py = cy + int(d * math.sin(a))
+            pygame.draw.circle(self.canvas, (232, 180, 109), (px, py), max(1, radius//70))
+        if p.sauce > 0:
+            sauce = pygame.Surface((radius*2+4, radius*2+4), pygame.SRCALPHA)
+            pygame.draw.circle(sauce, (209, 88, 75, int(225 * p.sauce)),
+                               (radius+2, radius+2), radius-18)
+            self.canvas.blit(sauce, (cx-radius-2, cy-radius-2))
+            for _ in range(int(14*p.sauce)):
+                a, d = rnd.random()*math.tau, rnd.random()*(radius-25)
+                pygame.draw.circle(self.canvas, (224, 106, 82),
+                                   (cx + int(math.cos(a)*d), cy + int(math.sin(a)*d)), radius//14)
+        if p.cheese > 0:
+            opacity = int(70 + 160 * p.cheese)
+            overlay = pygame.Surface((radius*2+4, radius*2+4), pygame.SRCALPHA)
+            pygame.draw.circle(overlay, (255, 230, 143, opacity), (radius+2, radius+2), radius-24)
+            self.canvas.blit(overlay, (cx-radius-2, cy-radius-2))
+            rnd2 = random.Random(883)
+            for _ in range(int(13 + 40*p.cheese)):
+                a, d = rnd2.random()*math.tau, rnd2.random()*(radius-32)
+                xx = cx + int(math.cos(a)*d); yy = cy + int(math.sin(a)*d)
+                pygame.draw.ellipse(self.canvas, (255, 248, 196), (xx-6, yy-2, 12, 5))
+        for kind, x, y in p.toppings:
+            self.ingredient_icon(kind, cx + int(x*radius), cy + int(y*radius), max(9, radius//10))
+        if p.status in ("ready", "baking"):
+            overlay = pygame.Surface((radius*2+40, radius*2+40), pygame.SRCALPHA)
+            tint = min(75, int(10 + p.bake_seconds*6))
+            pygame.draw.circle(overlay, (150, 77, 26, tint), (radius+20, radius+20), radius-14)
+            self.canvas.blit(overlay, (cx-radius-20, cy-radius-20))
+        if not decor:
+            pygame.draw.circle(self.canvas, (255, 255, 255), (cx, cy), radius+17, 3)
+
+    def ingredient_icon(self, name, x, y, r=12):
+        x, y, r = int(x), int(y), max(5, int(r))
+        if name == "pepperoni":
+            pygame.draw.circle(self.canvas, (177, 64, 61), (x, y), r)
+            pygame.draw.circle(self.canvas, (228, 109, 92), (x-2, y-2), max(3, r-5))
+            pygame.draw.circle(self.canvas, (243, 178, 155), (x+4, y-2), 2)
+            pygame.draw.circle(self.canvas, (155, 55, 51), (x-3, y+4), 2)
+        elif name == "olive":
+            pygame.draw.circle(self.canvas, (58, 69, 53), (x,y),r)
+            pygame.draw.circle(self.canvas, (232, 179, 90), (x,y),max(2, r//2))
+        elif name == "mushroom":
+            pygame.draw.rect(self.canvas, (215, 177, 139), (x-r//4,y,r//2,r), border_radius=3)
+            pygame.draw.ellipse(self.canvas, (161, 116, 87), (x-r, y-r//2, r*2, r))
+            pygame.draw.ellipse(self.canvas, (196, 151, 118), (x-r+2, y-r//2+2, 2*r-4, max(3,r//2)))
+        elif name == "basil":
+            pygame.draw.ellipse(self.canvas, (66, 145, 75), (x-r, y-r//2, 2*r, r))
+            pygame.draw.line(self.canvas, (185, 218, 150), (x-r+3,y+2), (x+r-3,y-2), 2)
+        elif name == "pepper":
+            pygame.draw.arc(self.canvas, (222, 68, 58), (x-r,y-r,r*2,r*2), 0.2, 5.7, 5)
+            pygame.draw.circle(self.canvas, (244, 118, 86), (x-r//2,y+r//2), 3)
+        elif name == "corn":
+            pygame.draw.ellipse(self.canvas, (255, 221, 92), (x-r//2,y-r,r,2*r))
+            pygame.draw.line(self.canvas, (212, 165, 58), (x,y-r+3), (x,y+r-3), 2)
+        elif name == "pineapple":
+            pygame.draw.polygon(self.canvas, (255, 207, 74),
+                                [(x, y-r), (x+r, y), (x, y+r), (x-r,y)])
+            pygame.draw.line(self.canvas, (230, 155, 61), (x-r//2,y-r//2), (x+r//2,y+r//2), 2)
+
+    def menu(self):
+        self.text("THE COZIEST PIZZA SHOP", 95, 164, 19, DARK_PINK, True)
+        self.text("Make pizza.", 91, 205, 65, INK, True)
+        self.text("Make smiles.", 91, 277, 65, DARK_PINK, True)
+        y = 373
+        for msg in INTRO_MESSAGES:
+            self.text(msg, 96, y, 18, MUTED)
+            y += 31
+        self.panel((770, 141, 425, 490), (255, 235, 226), 49)
+        self.pizza(980, 367, 148, pizza=self.menu_pizza, decor=True)
+        self.text("100% handmade pizza magic", 979, 553, 19, DARK_PINK, True, "center")
+        self.button("NEW GAME", (96, 506, 255, 58), "new", PINK, WHITE, 21, border=None)
+        self.text("DIFFICULTY", 96, 601, 14, MUTED, True)
+        self.button("RELAXED", (96, 627, 130, 43), "relaxed", selected=self.menu_relaxed, font_size=15)
+        self.button("BUSY SHOP", (237, 627, 130, 43), "challenge", selected=not self.menu_relaxed, font_size=15)
+        self.button("HOW TO PLAY", (96, 694, 174, 44), "help", WHITE, font_size=12)
+        self.button("EXIT", (280, 694, 87, 44), "exit", WHITE, font_size=12)
+        self.text("Pygame  |  mouse controls  |  5-day challenge", 773, 679, 15, MUTED)
+
+    def header(self):
+        self.panel((21, 17, 1238, 77), WHITE, 24, shadow=False)
+        self.text("pizza day!", 50, 33, 32, DARK_PINK, bold=True)
+        self.text("freshly made with love", 253, 47, 15, MUTED)
+        if not self.in_main_menu:
+            self.button("MENU", (1033, 32, 97, 45), "menu", font_size=14)
+            self.button("? HELP", (1140, 32, 100, 45), "help", font_size=14)
+
+    def kitchen(self):
+        self.panel((22, 112, 290, 511))
+        self.panel((327, 112, 590, 511))
+        self.panel((933, 112, 325, 511))
+        self.text("TODAY'S CUSTOMER", 45, 140, 18, DARK_PINK, True)
+        self.text("THE KITCHEN", 354, 140, 18, DARK_PINK, True)
+        self.text("INGREDIENTS", 958, 140, 18, DARK_PINK, True)
+        self.panel((352, 211, 541, 377), (255, 232, 207), 29, False)
+        self.pizza(622, 390, 165)
+        self.text("Your first customer will arrive soon.", 165, 268, 15, MUTED, align="center")
+        self.text("Pantry coming soon", 1094, 280, 16, MUTED, align="center")
+        self.text("Welcome to your kitchen!", 622, 642, 23, DARK_PINK, True, "center")
+        self.text("MENU or Esc: return to the main menu", 622, 689, 17, MUTED, align="center")
+
+    def help_panel(self):
+        layer = pygame.Surface((W, H), pygame.SRCALPHA)
+        layer.fill((65, 48, 50, 145))
+        self.canvas.blit(layer, (0, 0))
+        self.panel((255, 161, 770, 480), WHITE, 24)
+        self.text("HOW TO PLAY", 640, 194, 32, DARK_PINK, True, "center")
+        lines = (
+            "Choose RELAXED or BUSY SHOP in the main menu.",
+            "Select NEW GAME to enter your kitchen.",
+            "Use MENU or Esc to return to the main menu.",
+            "Pizza preparation and orders will be added next.",
+        )
+        for i, line in enumerate(lines):
+            self.text(line, 309, 275 + i * 54, 18, INK)
+        self.button("GOT IT!", (511, 551, 257, 55), "help", PINK, WHITE, 19, border=None)
+
+    def draw(self):
+        self.buttons.clear()
+        self.background()
+        self.header()
+        if self.in_main_menu:
+            self.menu()
+        else:
+            self.kitchen()
+        if self.help_visible:
+            self.buttons.clear()
+            self.help_panel()
+        scaled = pygame.transform.smoothscale(self.canvas, WINDOW_SIZE)
+        self.display.blit(scaled, (0, 0))
+        pygame.display.flip()
+
+    def to_virtual(self, pos):
+        return (
+            int(pos[0] * W / WINDOW_SIZE[0]),
+            int(pos[1] * H / WINDOW_SIZE[1]),
+        )
+
+    def action(self, name):
+        if name == "help":
+            self.help_visible = not self.help_visible
+        elif self.help_visible:
+            return
+        elif name == "relaxed" and self.in_main_menu:
+            self.menu_relaxed = True
+        elif name == "challenge" and self.in_main_menu:
+            self.menu_relaxed = False
+        elif name == "new" and self.in_main_menu:
+            self.state = new_game(self.menu_relaxed)
+            self.in_main_menu = False
+        elif name == "menu":
+            self.in_main_menu = True
+        elif name == "exit":
+            pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+    def run(self):
+        running = True
+        while running:
+            self.clock.tick(60)
+            self.mouse = self.to_virtual(pygame.mouse.get_pos())
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    if self.help_visible:
+                        self.help_visible = False
+                    elif not self.in_main_menu:
+                        self.action("menu")
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    pos = self.to_virtual(event.pos)
+                    for rect, action in reversed(self.buttons):
+                        if rect.collidepoint(pos):
+                            self.action(action)
+                            break
+            self.draw()
+        pygame.quit()
+
+
+if __name__ == "__main__":
+    PizzaDay().run()
