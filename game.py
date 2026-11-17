@@ -8,7 +8,7 @@ from pathlib import Path
 import pygame
 
 from content import INTRO_MESSAGES, PALETTE
-from engine import Pizza, new_game
+from engine import Pizza, new_game, next_customer, tick
 
 
 W, H = 1280, 800
@@ -17,6 +17,7 @@ P = PALETTE
 INK, MUTED, BORDER = P["ink"], P["muted"], P["border"]
 WHITE, BG, PANEL = (255, 255, 255), P["background"], P["panel"]
 PINK, DARK_PINK = P["pink"], P["pink_dark"]
+GREEN = P["green"]
 
 
 class PizzaDay:
@@ -80,6 +81,23 @@ class PizzaDay:
             rect.topleft = (int(x), int(y))
         self.canvas.blit(rendered, rect)
         return rect
+
+    def wrapped(self, message, x, y, width, size=18, color=INK, line_height=None):
+        lh = line_height or size + 9
+        words = str(message).split()
+        line = ""
+        for word in words:
+            trial = (line + " " + word).strip()
+            if line and self.font(size).size(trial)[0] > width:
+                self.text(line, x, y, size, color)
+                y += lh
+                line = word
+            else:
+                line = trial
+        if line:
+            self.text(line, x, y, size, color)
+            y += lh
+        return y
 
     def panel(self, r, color=PANEL, radius=23, shadow=True, border=None):
         rect = pygame.Rect(r)
@@ -195,6 +213,24 @@ class PizzaDay:
                                 [(x, y-r), (x+r, y), (x, y+r), (x-r,y)])
             pygame.draw.line(self.canvas, (230, 155, 61), (x-r//2,y-r//2), (x+r//2,y+r//2), 2)
 
+    def customer(self, cx, cy, scale=1):
+        o = self.state.order
+        if o is None:
+            return
+        color = tuple(o.color)
+        r = int(45*scale)
+        pygame.draw.circle(self.canvas, (255, 230, 216), (cx, cy-r//2), r+9)
+        pygame.draw.ellipse(self.canvas, color, (cx-r-23, cy+25*scale, (r+23)*2, 80*scale))
+        pygame.draw.ellipse(self.canvas, (113, 80, 67), (cx-r, cy-r-31*scale, r*2, 65*scale))
+        pygame.draw.circle(self.canvas, (251, 218, 189), (cx, cy-r//2), r)
+        pygame.draw.ellipse(self.canvas, (117, 80, 70), (cx-r, cy-r-17*scale, r*2, 27*scale))
+        for dx in (-14, 14):
+            pygame.draw.circle(self.canvas, INK, (cx+int(dx*scale), cy-int(16*scale)), max(2, int(3*scale)))
+            pygame.draw.circle(self.canvas, (240, 155, 148), (cx+int(dx*scale*1.8), cy), max(3,int(8*scale)))
+        pygame.draw.arc(self.canvas, (155, 91, 91),
+                        (cx-int(10*scale),cy-int(4*scale),int(20*scale),int(18*scale)),
+                        0.1, math.pi-0.1, 2)
+
     def menu(self):
         self.text("THE COZIEST PIZZA SHOP", 95, 164, 19, DARK_PINK, True)
         self.text("Make pizza.", 91, 205, 65, INK, True)
@@ -231,7 +267,20 @@ class PizzaDay:
         self.text("INGREDIENTS", 958, 140, 18, DARK_PINK, True)
         self.panel((352, 211, 541, 377), (255, 232, 207), 29, False)
         self.pizza(622, 390, 165)
-        self.text("Your first customer will arrive soon.", 165, 268, 15, MUTED, align="center")
+        order = self.state.order
+        if order is not None:
+            self.panel((48, 177, 238, 162), (255, 234, 220), 25, False)
+            self.customer(167, 252, 0.72)
+            self.text(order.customer, 166, 347, 27, INK, True, "center")
+            self.text("ORDER NOTE", 44, 396, 15, MUTED, True)
+            self.wrapped('"' + order.description + '"', 44, 422, 244, 17, INK, 24)
+            ratio = order.remaining / order.patience
+            self.text("PATIENCE", 44, 548, 14, MUTED, True)
+            self.text(f"{math.ceil(order.remaining)}s", 285, 548, 14, MUTED, align="right")
+            pygame.draw.rect(self.canvas, (243, 225, 220), (43, 575, 242, 18), border_radius=9)
+            color = GREEN if ratio > 0.4 else (234, 153, 103) if ratio > 0.2 else PINK
+            if ratio > 0:
+                pygame.draw.rect(self.canvas, color, (43, 575, int(242 * ratio), 18), border_radius=9)
         self.text("Pantry coming soon", 1094, 280, 16, MUTED, align="center")
         self.text("Welcome to your kitchen!", 622, 642, 23, DARK_PINK, True, "center")
         self.text("MENU or Esc: return to the main menu", 622, 689, 17, MUTED, align="center")
@@ -246,10 +295,11 @@ class PizzaDay:
             "Choose RELAXED or BUSY SHOP in the main menu.",
             "Select NEW GAME to enter your kitchen.",
             "Use MENU or Esc to return to the main menu.",
-            "Pizza preparation and orders will be added next.",
+            "Read the customer order and watch the patience bar.",
+            "Pizza preparation will be added next.",
         )
         for i, line in enumerate(lines):
-            self.text(line, 309, 275 + i * 54, 18, INK)
+            self.text(line, 309, 275 + i * 48, 18, INK)
         self.button("GOT IT!", (511, 551, 257, 55), "help", PINK, WHITE, 19, border=None)
 
     def draw(self):
@@ -284,6 +334,7 @@ class PizzaDay:
             self.menu_relaxed = False
         elif name == "new" and self.in_main_menu:
             self.state = new_game(self.menu_relaxed)
+            next_customer(self.state, self.rng)
             self.in_main_menu = False
         elif name == "menu":
             self.in_main_menu = True
@@ -293,7 +344,9 @@ class PizzaDay:
     def run(self):
         running = True
         while running:
-            self.clock.tick(60)
+            dt = self.clock.tick(60) / 1000.0
+            if not self.in_main_menu and not self.help_visible:
+                tick(self.state, dt)
             self.mouse = self.to_virtual(pygame.mouse.get_pos())
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
