@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pygame
 
-from content import INTRO_MESSAGES, PALETTE
-from engine import Pizza, new_game, next_customer, tick
+from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
+from engine import Pizza, new_game, next_customer, tick, available_ingredients
 
 
 W, H = 1280, 800
@@ -59,6 +59,7 @@ class PizzaDay:
             status="ready",
             bake_seconds=5.5,
         )
+        self.tool = "sauce"
 
     def font(self, size: int, bold: bool = False):
         key = (size, bold)
@@ -266,6 +267,9 @@ class PizzaDay:
         self.text("THE KITCHEN", 354, 140, 18, DARK_PINK, True)
         self.text("INGREDIENTS", 958, 140, 18, DARK_PINK, True)
         self.panel((352, 211, 541, 377), (255, 232, 207), 29, False)
+        for yy in range(239, 576, 38):
+            pygame.draw.line(self.canvas, (247, 220, 193),
+                             (367, yy), (879, yy), 2)
         self.pizza(622, 390, 165)
         order = self.state.order
         if order is not None:
@@ -281,9 +285,26 @@ class PizzaDay:
             color = GREEN if ratio > 0.4 else (234, 153, 103) if ratio > 0.2 else PINK
             if ratio > 0:
                 pygame.draw.rect(self.canvas, color, (43, 575, int(242 * ratio), 18), border_radius=9)
-        self.text("Pantry coming soon", 1094, 280, 16, MUTED, align="center")
-        self.text("Welcome to your kitchen!", 622, 642, 23, DARK_PINK, True, "center")
-        self.text("MENU or Esc: return to the main menu", 622, 689, 17, MUTED, align="center")
+        self.text("Choose an ingredient", 958, 166, 14, MUTED)
+        self.text("TOPPINGS", 958, 207, 14, MUTED, True)
+        for i, key in enumerate(available_ingredients()):
+            yy = 238 + i * 49
+            self.button(INGREDIENTS[key].name, (951, yy, 285, 43),
+                        "tool:" + key, font_size=16,
+                        selected=self.tool == key)
+            self.ingredient_icon(key, 978, yy + 22, 12)
+
+        self.panel((22, 637, 1236, 145), WHITE, 24)
+        self.text("MAKE YOUR PIZZA", 46, 651, 16, DARK_PINK, True)
+        self.button("SAUCE", (46, 687, 111, 56), "tool:sauce",
+                    selected=self.tool == "sauce", font_size=16)
+        self.button("CHEESE", (165, 687, 114, 56), "tool:cheese",
+                    selected=self.tool == "cheese", font_size=16)
+        selected_name = (self.tool.capitalize() if self.tool in ("sauce", "cheese")
+                         else INGREDIENTS[self.tool].name)
+        self.text("SELECTED INGREDIENT", 320, 656, 14, MUTED, True)
+        self.text(selected_name, 320, 687, 24, DARK_PINK, True)
+        self.text("Choose sauce, cheese or a topping.", 650, 694, 16, MUTED)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -296,7 +317,7 @@ class PizzaDay:
             "Select NEW GAME to enter your kitchen.",
             "Use MENU or Esc to return to the main menu.",
             "Read the customer order and watch the patience bar.",
-            "Pizza preparation will be added next.",
+            "Select sauce, cheese or a topping in the kitchen.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 275 + i * 48, 18, INK)
@@ -335,11 +356,14 @@ class PizzaDay:
         elif name == "new" and self.in_main_menu:
             self.state = new_game(self.menu_relaxed)
             next_customer(self.state, self.rng)
+            self.tool = "sauce"
             self.in_main_menu = False
         elif name == "menu":
             self.in_main_menu = True
         elif name == "exit":
             pygame.event.post(pygame.event.Event(pygame.QUIT))
+        elif name.startswith("tool:") and not self.in_main_menu:
+            self.tool = name.split(":", 1)[1]
 
     def run(self):
         running = True
