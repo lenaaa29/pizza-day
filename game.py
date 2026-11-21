@@ -8,7 +8,7 @@ from pathlib import Path
 import pygame
 
 from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
-from engine import Pizza, new_game, next_customer, tick, available_ingredients
+from engine import Pizza, new_game, next_customer, tick, available_ingredients, paint, place_topping
 
 
 W, H = 1280, 800
@@ -60,6 +60,8 @@ class PizzaDay:
             bake_seconds=5.5,
         )
         self.tool = "sauce"
+        self.holding = False
+        self.paint_at = 0.0
 
     def font(self, size: int, bold: bool = False):
         key = (size, bold)
@@ -304,7 +306,13 @@ class PizzaDay:
                          else INGREDIENTS[self.tool].name)
         self.text("SELECTED INGREDIENT", 320, 656, 14, MUTED, True)
         self.text(selected_name, 320, 687, 24, DARK_PINK, True)
-        self.text("Choose sauce, cheese or a topping.", 650, 694, 16, MUTED)
+        self.text("SAUCE", 650, 650, 12, MUTED, True)
+        self.text(f"{int(self.state.pizza.sauce * 100)}%", 650, 686, 19, INK, True)
+        self.text("CHEESE", 741, 650, 12, MUTED, True)
+        self.text(f"{int(self.state.pizza.cheese * 100)}%", 741, 686, 19, INK, True)
+        self.text("TOPPINGS", 836, 650, 12, MUTED, True)
+        self.text(str(len(self.state.pizza.toppings)), 836, 686, 19, INK, True)
+        self.text("Click or drag on the pizza to prepare it.", 958, 746, 13, MUTED)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -318,6 +326,7 @@ class PizzaDay:
             "Use MENU or Esc to return to the main menu.",
             "Read the customer order and watch the patience bar.",
             "Select sauce, cheese or a topping in the kitchen.",
+            "Click or drag on the pizza to add the chosen ingredient.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 275 + i * 48, 18, INK)
@@ -344,6 +353,19 @@ class PizzaDay:
             int(pos[1] * H / WINDOW_SIZE[1]),
         )
 
+    def apply_canvas(self, pos):
+        if self.in_main_menu or self.help_visible:
+            return False
+        dx, dy = pos[0] - 622, pos[1] - 390
+        radius = 165
+        if dx * dx + dy * dy > (radius - 8) ** 2:
+            return False
+        if self.tool in ("sauce", "cheese"):
+            paint(self.state, self.tool, 0.055)
+        else:
+            place_topping(self.state, self.tool, dx / radius, dy / radius)
+        return True
+
     def action(self, name):
         if name == "help":
             self.help_visible = not self.help_visible
@@ -357,8 +379,10 @@ class PizzaDay:
             self.state = new_game(self.menu_relaxed)
             next_customer(self.state, self.rng)
             self.tool = "sauce"
+            self.holding = False
             self.in_main_menu = False
         elif name == "menu":
+            self.holding = False
             self.in_main_menu = True
         elif name == "exit":
             pygame.event.post(pygame.event.Event(pygame.QUIT))
@@ -386,6 +410,18 @@ class PizzaDay:
                         if rect.collidepoint(pos):
                             self.action(action)
                             break
+                    else:
+                        if self.apply_canvas(pos) and self.tool in ("sauce", "cheese"):
+                            self.holding = True
+                            self.paint_at = time.monotonic()
+                elif event.type == pygame.MOUSEMOTION and self.holding:
+                    if event.buttons[0]:
+                        now = time.monotonic()
+                        if now - self.paint_at >= 0.065:
+                            self.apply_canvas(self.to_virtual(event.pos))
+                            self.paint_at = now
+                elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    self.holding = False
             self.draw()
         pygame.quit()
 

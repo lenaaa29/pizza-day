@@ -88,3 +88,21 @@ def next_customer(s: GameState, rng: random.Random) -> None:
 def tick(s: GameState, dt: float) -> None:
     if s.order is not None:
         s.order.remaining = max(0.0, s.order.remaining - max(0.0, dt))
+
+
+def paint(s: GameState, layer: str, amount: float) -> None:
+    if s.pizza.status != "making":
+        return
+    if layer == "sauce":
+        s.pizza.sauce = min(1.0, s.pizza.sauce + max(0.0, amount))
+    elif layer == "cheese":
+        s.pizza.cheese = min(1.0, s.pizza.cheese + max(0.0, amount))
+
+
+def place_topping(s: GameState, ingredient: str, x: float, y: float) -> bool:
+    if s.pizza.status != "making" or ingredient not in INGREDIENTS:
+        return False
+    if x * x + y * y > 0.96 * 0.96:
+        return False
+    s.pizza.toppings.append((ingredient, x, y))
+    return True
