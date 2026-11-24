@@ -8,7 +8,10 @@ from pathlib import Path
 import pygame
 
 from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
-from engine import Pizza, new_game, next_customer, tick, available_ingredients, paint, place_topping
+from engine import (
+    Pizza, new_game, next_customer, tick, available_ingredients,
+    paint, place_topping, undo_topping, reset_pizza
+)
 
 
 W, H = 1280, 800
@@ -291,10 +294,13 @@ class PizzaDay:
         self.text("TOPPINGS", 958, 207, 14, MUTED, True)
         for i, key in enumerate(available_ingredients()):
             yy = 238 + i * 49
+            stock = self.state.inventory[key]
             self.button(INGREDIENTS[key].name, (951, yy, 285, 43),
                         "tool:" + key, font_size=16,
                         selected=self.tool == key)
             self.ingredient_icon(key, 978, yy + 22, 12)
+            self.text(f"x{stock}", 1222, yy + 12, 14,
+              GREEN if stock > 0 else DARK_PINK, True, "right")
 
         self.panel((22, 637, 1236, 145), WHITE, 24)
         self.text("MAKE YOUR PIZZA", 46, 651, 16, DARK_PINK, True)
@@ -312,6 +318,14 @@ class PizzaDay:
         self.text(f"{int(self.state.pizza.cheese * 100)}%", 741, 686, 19, INK, True)
         self.text("TOPPINGS", 836, 650, 12, MUTED, True)
         self.text(str(len(self.state.pizza.toppings)), 836, 686, 19, INK, True)
+        self.button("UNDO", (1003, 670, 106, 56), "undo",
+            enabled=bool(self.state.pizza.toppings), font_size=16)
+        self.button("RESET", (1120, 670, 107, 56), "reset",
+            enabled=bool(
+                self.state.pizza.toppings
+                or self.state.pizza.sauce
+                or self.state.pizza.cheese
+            ), font_size=16)
         self.text("Click or drag on the pizza to prepare it.", 958, 746, 13, MUTED)
 
     def help_panel(self):
@@ -325,8 +339,8 @@ class PizzaDay:
             "Select NEW GAME to enter your kitchen.",
             "Use MENU or Esc to return to the main menu.",
             "Read the customer order and watch the patience bar.",
-            "Select sauce, cheese or a topping in the kitchen.",
-            "Click or drag on the pizza to add the chosen ingredient.",
+            "Select an ingredient, then click or drag on the pizza.",
+            "UNDO removes the last topping; RESET clears the pizza.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 275 + i * 48, 18, INK)
@@ -388,6 +402,10 @@ class PizzaDay:
             pygame.event.post(pygame.event.Event(pygame.QUIT))
         elif name.startswith("tool:") and not self.in_main_menu:
             self.tool = name.split(":", 1)[1]
+        elif name == "undo" and not self.in_main_menu:
+            undo_topping(self.state)
+        elif name == "reset" and not self.in_main_menu:
+            reset_pizza(self.state)
 
     def run(self):
         running = True

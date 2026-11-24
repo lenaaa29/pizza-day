@@ -43,3 +43,5 @@ CUSTOMERS = [
     ("Zoe", (241, 177, 202)),
     ("Emma", (175, 201, 234)),
 ]
+
+INITIAL_STOCK = 12

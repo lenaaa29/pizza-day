@@ -1,7 +1,7 @@
 import random
 from dataclasses import dataclass, field
 
-from content import CUSTOMERS, INGREDIENTS
+from content import CUSTOMERS, INGREDIENTS, INITIAL_STOCK
 
 
 @dataclass
@@ -30,6 +30,11 @@ class GameState:
     relaxed: bool = True
     pizza: Pizza = field(default_factory=Pizza)
     order: Order | None = None
+    inventory: dict[str, int] = field(
+        default_factory=lambda: {
+            key: INITIAL_STOCK for key in INGREDIENTS
+        }
+    )
 
 
 def new_game(relaxed: bool = True) -> GameState:
@@ -104,5 +109,24 @@ def place_topping(s: GameState, ingredient: str, x: float, y: float) -> bool:
         return False
     if x * x + y * y > 0.96 * 0.96:
         return False
+    if s.inventory[ingredient] <= 0:
+        return False
     s.pizza.toppings.append((ingredient, x, y))
+    s.inventory[ingredient] -= 1
     return True
+
+
+def undo_topping(s: GameState) -> bool:
+    if s.pizza.status != "making" or not s.pizza.toppings:
+        return False
+    ingredient, _, _ = s.pizza.toppings.pop()
+    s.inventory[ingredient] += 1
+    return True
+
+
+def reset_pizza(s: GameState) -> None:
+    if s.pizza.status != "making":
+        return
+    for ingredient, _, _ in s.pizza.toppings:
+        s.inventory[ingredient] += 1
+    s.pizza = Pizza()
