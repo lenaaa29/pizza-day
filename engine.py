@@ -92,7 +92,13 @@ def next_customer(s: GameState, rng: random.Random) -> None:
 
 def tick(s: GameState, dt: float) -> None:
     if s.order is not None:
-        s.order.remaining = max(0.0, s.order.remaining - max(0.0, dt))
+        dt = max(0.0, min(dt, 0.15))
+        s.order.remaining = max(0.0, s.order.remaining - dt)
+        s.order.remaining = max(0.0, s.order.remaining - dt)
+        if s.pizza.status == "baking":
+            s.pizza.bake_seconds = min(11.0, s.pizza.bake_seconds + dt)
+            if s.pizza.bake_seconds >= 11.0:
+                stop_baking(s)
 
 
 def paint(s: GameState, layer: str, amount: float) -> None:
@@ -130,3 +136,20 @@ def reset_pizza(s: GameState) -> None:
     for ingredient, _, _ in s.pizza.toppings:
         s.inventory[ingredient] += 1
     s.pizza = Pizza()
+
+
+def start_baking(s: GameState) -> bool:
+    if s.order is None or s.pizza.status != "making":
+        return False
+    if s.pizza.sauce < 0.2 or s.pizza.cheese < 0.2:
+        return False
+    s.pizza.status = "baking"
+    s.pizza.bake_seconds = 0.0
+    return True
+
+
+def stop_baking(s: GameState) -> bool:
+    if s.pizza.status != "baking":
+        return False
+    s.pizza.status = "ready"
+    return True

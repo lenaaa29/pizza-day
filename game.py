@@ -10,7 +10,7 @@ import pygame
 from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
 from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
-    paint, place_topping, undo_topping, reset_pizza
+    paint, place_topping, undo_topping, reset_pizza, start_baking, stop_baking
 )
 
 
@@ -297,17 +297,64 @@ class PizzaDay:
             stock = self.state.inventory[key]
             self.button(INGREDIENTS[key].name, (951, yy, 285, 43),
                         "tool:" + key, font_size=16,
-                        selected=self.tool == key)
+                        selected=self.tool == key,
+                        enabled=stock > 0 and self.state.pizza.status == "making")
             self.ingredient_icon(key, 978, yy + 22, 12)
             self.text(f"x{stock}", 1222, yy + 12, 14,
               GREEN if stock > 0 else DARK_PINK, True, "right")
 
+        stage = self.state.pizza.status
+        if stage == "making":
+            self.button("BAKE PIZZA", (951, 505, 285, 47), "bake",
+                        PINK, WHITE, 17, border=None,
+                        enabled=self.state.pizza.sauce >= 0.2
+                        and self.state.pizza.cheese >= 0.2)
+            if self.state.pizza.sauce < 0.2 or self.state.pizza.cheese < 0.2:
+                self.text("Add sauce and cheese before baking.",
+                          958, 563, 12, MUTED)
+            else:
+                self.text("Ready for the oven!", 958, 563, 14, GREEN)
+        elif stage in ("baking", "ready"):
+            seconds = self.state.pizza.bake_seconds
+            progress = min(1.0, seconds / 11.0)
+
+            if seconds < 4.5:
+                oven_color = (234, 172, 104)
+                oven_label = "UNDERBAKED"
+            elif seconds <= 6.5:
+                oven_color = GREEN
+                oven_label = "PERFECT"
+            else:
+                oven_color = (202, 104, 91)
+                oven_label = "OVERBAKED"
+
+            if stage == "baking":
+                self.button("STOP OVEN", (951, 489, 285, 43), "stop",
+                            PINK, WHITE, 16, border=None)
+            else:
+                self.text("PIZZA READY", 958, 492, 19, GREEN, True)
+
+            self.text(f"{seconds:.1f}s / 11s", 958, 545, 15, MUTED)
+            self.text(oven_label, 1228, 545, 14, oven_color, True, "right")
+
+            pygame.draw.rect(self.canvas, (239, 225, 217),
+                             (951, 584, 285, 12), border_radius=6)
+
+            if progress > 0:
+                pygame.draw.rect(self.canvas, oven_color,
+                                 (951, 584, int(285 * progress), 12), border_radius=6)
+
+            ideal_x = 951 + int(285 * 5.5 / 11.0)
+            pygame.draw.line(self.canvas, INK,
+                             (ideal_x, 580), (ideal_x, 600), 3)
         self.panel((22, 637, 1236, 145), WHITE, 24)
         self.text("MAKE YOUR PIZZA", 46, 651, 16, DARK_PINK, True)
         self.button("SAUCE", (46, 687, 111, 56), "tool:sauce",
-                    selected=self.tool == "sauce", font_size=16)
+                    selected=self.tool == "sauce", font_size=16,
+                    enabled=self.state.pizza.status == "making")
         self.button("CHEESE", (165, 687, 114, 56), "tool:cheese",
-                    selected=self.tool == "cheese", font_size=16)
+                    selected=self.tool == "cheese", font_size=16,
+                    enabled=self.state.pizza.status == "making")
         selected_name = (self.tool.capitalize() if self.tool in ("sauce", "cheese")
                          else INGREDIENTS[self.tool].name)
         self.text("SELECTED INGREDIENT", 320, 656, 14, MUTED, True)
@@ -319,14 +366,15 @@ class PizzaDay:
         self.text("TOPPINGS", 836, 650, 12, MUTED, True)
         self.text(str(len(self.state.pizza.toppings)), 836, 686, 19, INK, True)
         self.button("UNDO", (1003, 670, 106, 56), "undo",
-            enabled=bool(self.state.pizza.toppings), font_size=16)
+            enabled=bool(self.state.pizza.toppings) and self.state.pizza.status == "making",
+            font_size=16)
         self.button("RESET", (1120, 670, 107, 56), "reset",
             enabled=bool(
                 self.state.pizza.toppings
                 or self.state.pizza.sauce
                 or self.state.pizza.cheese
-            ), font_size=16)
-        self.text("Click or drag on the pizza to prepare it.", 958, 746, 13, MUTED)
+            ) and self.state.pizza.status == "making", font_size=16)
+        self.text("Bake near 5.5s for a golden pizza!", 958, 746, 13, MUTED)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -341,9 +389,10 @@ class PizzaDay:
             "Read the customer order and watch the patience bar.",
             "Select an ingredient, then click or drag on the pizza.",
             "UNDO removes the last topping; RESET clears the pizza.",
+            "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
         )
         for i, line in enumerate(lines):
-            self.text(line, 309, 275 + i * 48, 18, INK)
+            self.text(line, 309, 275 + i * 40, 17, INK)
         self.button("GOT IT!", (511, 551, 257, 55), "help", PINK, WHITE, 19, border=None)
 
     def draw(self):
@@ -368,7 +417,7 @@ class PizzaDay:
         )
 
     def apply_canvas(self, pos):
-        if self.in_main_menu or self.help_visible:
+        if self.in_main_menu or self.help_visible or self.state.pizza.status != "making":
             return False
         dx, dy = pos[0] - 622, pos[1] - 390
         radius = 165
@@ -406,6 +455,10 @@ class PizzaDay:
             undo_topping(self.state)
         elif name == "reset" and not self.in_main_menu:
             reset_pizza(self.state)
+        elif name == "bake" and not self.in_main_menu:
+            start_baking(self.state)
+        elif name == "stop" and not self.in_main_menu:
+            stop_baking(self.state)
 
     def run(self):
         running = True
