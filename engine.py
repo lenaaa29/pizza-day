@@ -35,6 +35,9 @@ class GameState:
             key: INITIAL_STOCK for key in INGREDIENTS
         }
     )
+    money: int = 50
+    reputation: int = 50
+    last_result: dict | None = None
 
 
 def new_game(relaxed: bool = True) -> GameState:
@@ -152,4 +155,86 @@ def stop_baking(s: GameState) -> bool:
     if s.pizza.status != "baking":
         return False
     s.pizza.status = "ready"
+    return True
+
+
+def topping_matches(order: Order, toppings: list[str]) -> tuple[int, str]:
+    distinct = set(toppings)
+
+    if order.style == "plain":
+        return (60, "Perfect classic!") if not toppings else (
+            max(0, 60 - 16 * len(distinct)), "Too many toppings")
+
+    if order.style == "exact":
+        missing = set(order.request) - distinct
+        extras = distinct - set(order.request)
+        score = max(0, 60 - 24 * len(missing) - 9 * len(extras))
+        if order.forbidden and order.forbidden in distinct:
+            score = max(0, score - 20)
+        return score, ("Recipe matched" if not missing and not extras
+                       and order.forbidden not in distinct
+                       else "Check the requested toppings")
+
+    if order.style in ("veggie", "colorful"):
+        count = sum(INGREDIENTS[k].category == "vegetable" for k in distinct)
+        unwanted = any(INGREDIENTS[k].category != "vegetable" for k in distinct)
+        score = 60 if count >= 2 and not unwanted else max(
+            0, 25 + 12 * min(count, 2) - 30 * unwanted)
+        return score, "Veggie challenge"
+
+    if order.style == "spicy":
+        return (60 if "pepperoni" in distinct else 20), "Pepperoni wanted"
+
+    if order.style == "surprise":
+        good = len(distinct) >= 2 and order.forbidden not in distinct
+        score = 60 if good else max(
+            0, 18 + 12 * min(len(distinct), 2)
+            - 25 * (order.forbidden in distinct))
+        return score, "Surprise order"
+
+    return 0, "Unknown request"
+
+
+def calculate_score(s: GameState) -> dict:
+    if s.order is None:
+        raise ValueError("No active order")
+
+    toppings = [kind for kind, _, _ in s.pizza.toppings]
+    recipe, note = topping_matches(s.order, toppings)
+    sauce = round(10 * min(1.0, s.pizza.sauce / 0.65))
+    cheese = round(10 * min(1.0, s.pizza.cheese / 0.65))
+    baking = round(20 * max(0.0, 1.0 - abs(s.pizza.bake_seconds - 5.5) / 3.0))
+
+    score = recipe + sauce + cheese + baking
+    if s.order.remaining == 0:
+        score = max(0, score - 15)
+
+    tip = 4 if score >= 85 and s.order.remaining > 0 else 0
+    base_price = 18 + 2 * len(set(toppings)) + max(0, (s.reputation - 50) // 15)
+    earned = round(base_price * (0.35 + 0.65 * score / 100)) + tip
+    reputation_delta = 5 if score >= 85 else (2 if score >= 65 else -5)
+
+    return {
+        "score": score,
+        "topping_score": recipe,
+        "sauce_score": sauce,
+        "cheese_score": cheese,
+        "bake_score": baking,
+        "tip": tip,
+        "earned": earned,
+        "reputation_delta": reputation_delta,
+        "note": note,
+    }
+
+
+def serve(s: GameState) -> bool:
+    if s.order is None or s.pizza.status != "ready" or s.last_result is not None:
+        return False
+
+    result = calculate_score(s)
+    result["customer"] = s.order.customer
+
+    s.money += result["earned"] - 5
+    s.reputation = max(0, min(100, s.reputation + result["reputation_delta"]))
+    s.last_result = result
     return True

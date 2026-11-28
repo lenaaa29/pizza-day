@@ -10,7 +10,8 @@ import pygame
 from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
 from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
-    paint, place_topping, undo_topping, reset_pizza, start_baking, stop_baking
+    paint, place_topping, undo_topping, reset_pizza, start_baking,
+    stop_baking, serve
 )
 
 
@@ -261,6 +262,8 @@ class PizzaDay:
         self.text("pizza day!", 50, 33, 32, DARK_PINK, bold=True)
         self.text("freshly made with love", 253, 47, 15, MUTED)
         if not self.in_main_menu:
+            self.text(f"MONEY  ${self.state.money}", 700, 45, 17, INK, True)
+            self.text(f"REP  {self.state.reputation}/100", 860, 45, 17, INK, True)
             self.button("MENU", (1033, 32, 97, 45), "menu", font_size=14)
             self.button("? HELP", (1140, 32, 100, 45), "help", font_size=14)
 
@@ -355,26 +358,69 @@ class PizzaDay:
         self.button("CHEESE", (165, 687, 114, 56), "tool:cheese",
                     selected=self.tool == "cheese", font_size=16,
                     enabled=self.state.pizza.status == "making")
-        selected_name = (self.tool.capitalize() if self.tool in ("sauce", "cheese")
-                         else INGREDIENTS[self.tool].name)
-        self.text("SELECTED INGREDIENT", 320, 656, 14, MUTED, True)
-        self.text(selected_name, 320, 687, 24, DARK_PINK, True)
-        self.text("SAUCE", 650, 650, 12, MUTED, True)
-        self.text(f"{int(self.state.pizza.sauce * 100)}%", 650, 686, 19, INK, True)
-        self.text("CHEESE", 741, 650, 12, MUTED, True)
-        self.text(f"{int(self.state.pizza.cheese * 100)}%", 741, 686, 19, INK, True)
-        self.text("TOPPINGS", 836, 650, 12, MUTED, True)
-        self.text(str(len(self.state.pizza.toppings)), 836, 686, 19, INK, True)
-        self.button("UNDO", (1003, 670, 106, 56), "undo",
+        self.text("SAUCE", 505, 656, 12, MUTED, True)
+        self.text(f"{int(self.state.pizza.sauce * 100)}%", 505, 684, 17, INK, True)
+        self.text("CHEESE", 595, 656, 12, MUTED, True)
+        self.text(f"{int(self.state.pizza.cheese * 100)}%", 595, 684, 17, INK, True)
+        self.text("TOPPINGS", 685, 656, 12, MUTED, True)
+        self.text(str(len(self.state.pizza.toppings)), 685, 684, 17, INK, True)
+        self.button("UNDO", (290, 687, 91, 56), "undo",
             enabled=bool(self.state.pizza.toppings) and self.state.pizza.status == "making",
             font_size=16)
-        self.button("RESET", (1120, 670, 107, 56), "reset",
+        self.button("RESET", (392, 687, 91, 56), "reset",
             enabled=bool(
                 self.state.pizza.toppings
                 or self.state.pizza.sauce
                 or self.state.pizza.cheese
             ) and self.state.pizza.status == "making", font_size=16)
-        self.text("Bake near 5.5s for a golden pizza!", 958, 746, 13, MUTED)
+        if stage == "ready":
+            self.button("SERVE PIZZA", (1003, 682, 224, 64), "serve",
+                        GREEN, WHITE, 21, border=None)
+        else:
+            self.text("Bake near 5.5s for a golden pizza!", 958, 746, 13, MUTED)
+
+    def result(self):
+        r = self.state.last_result
+        if r is None:
+            return
+
+        score = r["score"]
+        color = GREEN if score >= 80 else (219, 154, 76) if score >= 60 else DARK_PINK
+
+        self.panel((250, 126, 780, 587))
+        self.text("PIZZA DELIVERED!", 640, 162, 23, DARK_PINK, True, "center")
+        self.text(f"{score}/100", 640, 214, 70, color, True, "center")
+
+        reaction = ("Amazing! You're a pizza artist!" if score >= 85 else
+                    "Yummy! Keep practicing." if score >= 65 else
+                    "Oops! This one needs some love.")
+
+        self.text(reaction, 640, 310, 22, INK, True, "center")
+        self.text(r["note"], 640, 357, 17, MUTED, align="center")
+
+        labels = (("RECIPE", "topping_score", 60),
+                  ("SAUCE", "sauce_score", 10),
+                  ("CHEESE", "cheese_score", 10),
+                  ("BAKING", "bake_score", 20))
+
+        for i, (label, key, maximum) in enumerate(labels):
+            x = 325 + i * 160
+            self.text(label, x, 418, 14, MUTED, True)
+            pygame.draw.rect(self.canvas, (245, 227, 219),
+                             (x, 451, 130, 14), border_radius=7)
+            pygame.draw.rect(self.canvas, GREEN,
+                             (x, 451, round(130 * r[key] / maximum), 14),
+                             border_radius=7)
+            self.text(f"{r[key]}/{maximum}", x, 476, 16, INK, True)
+
+        self.text(f"EARNED  +${r['earned']}", 425, 539, 21, GREEN, True, "center")
+        self.text(f"REPUTATION  {r['reputation_delta']:+}",
+                  850, 539, 21, DARK_PINK, True, "center")
+
+        self.text("Next customer and day progression are coming next.",
+                  640, 596, 16, MUTED, align="center")
+        self.button("BACK TO MENU", (452, 634, 376, 53), "menu",
+                    PINK, WHITE, 19, border=None)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -390,10 +436,11 @@ class PizzaDay:
             "Select an ingredient, then click or drag on the pizza.",
             "UNDO removes the last topping; RESET clears the pizza.",
             "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
+            "After baking, SERVE PIZZA to receive your score.",
         )
         for i, line in enumerate(lines):
-            self.text(line, 309, 275 + i * 40, 17, INK)
-        self.button("GOT IT!", (511, 551, 257, 55), "help", PINK, WHITE, 19, border=None)
+            self.text(line, 309, 265 + i * 34, 16, INK)
+        self.button("GOT IT!", (511, 565, 257, 55), "help", PINK, WHITE, 19, border=None)
 
     def draw(self):
         self.buttons.clear()
@@ -401,6 +448,8 @@ class PizzaDay:
         self.header()
         if self.in_main_menu:
             self.menu()
+        elif self.state.last_result is not None:
+            self.result()
         else:
             self.kitchen()
         if self.help_visible:
@@ -417,7 +466,9 @@ class PizzaDay:
         )
 
     def apply_canvas(self, pos):
-        if self.in_main_menu or self.help_visible or self.state.pizza.status != "making":
+        if (self.in_main_menu or self.help_visible 
+            or self.state.last_result is not None
+            or self.state.pizza.status != "making"):
             return False
         dx, dy = pos[0] - 622, pos[1] - 390
         radius = 165
@@ -459,12 +510,16 @@ class PizzaDay:
             start_baking(self.state)
         elif name == "stop" and not self.in_main_menu:
             stop_baking(self.state)
+        elif name == "serve" and not self.in_main_menu:
+            self.holding = False
+            serve(self.state)
 
     def run(self):
         running = True
         while running:
             dt = self.clock.tick(60) / 1000.0
-            if not self.in_main_menu and not self.help_visible:
+            if (not self.in_main_menu and not self.help_visible
+                and self.state.last_result is None):
                 tick(self.state, dt)
             self.mouse = self.to_virtual(pygame.mouse.get_pos())
             for event in pygame.event.get():
