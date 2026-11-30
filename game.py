@@ -11,7 +11,7 @@ from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
 from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
     paint, place_topping, undo_topping, reset_pizza, start_baking,
-    stop_baking, serve
+    stop_baking, serve, advance_after_result
 )
 
 
@@ -262,6 +262,7 @@ class PizzaDay:
         self.text("pizza day!", 50, 33, 32, DARK_PINK, bold=True)
         self.text("freshly made with love", 253, 47, 15, MUTED)
         if not self.in_main_menu:
+            self.text(f"DAY {self.state.day}", 580, 45, 17, DARK_PINK, True)
             self.text(f"MONEY  ${self.state.money}", 700, 45, 17, INK, True)
             self.text(f"REP  {self.state.reputation}/100", 860, 45, 17, INK, True)
             self.button("MENU", (1033, 32, 97, 45), "menu", font_size=14)
@@ -273,6 +274,8 @@ class PizzaDay:
         self.panel((933, 112, 325, 511))
         self.text("TODAY'S CUSTOMER", 45, 140, 18, DARK_PINK, True)
         self.text("THE KITCHEN", 354, 140, 18, DARK_PINK, True)
+        self.text(f"ORDER {self.state.served_today + 1}/{self.state.goal_orders}",
+                  887, 142, 15, MUTED, True, "right")
         self.text("INGREDIENTS", 958, 140, 18, DARK_PINK, True)
         self.panel((352, 211, 541, 377), (255, 232, 207), 29, False)
         for yy in range(239, 576, 38):
@@ -417,8 +420,40 @@ class PizzaDay:
         self.text(f"REPUTATION  {r['reputation_delta']:+}",
                   850, 539, 21, DARK_PINK, True, "center")
 
-        self.text("Next customer and day progression are coming next.",
+        self.text(f"ORDER {self.state.served_today}/{self.state.goal_orders}",
                   640, 596, 16, MUTED, align="center")
+        label = ("FINISH DAY" if self.state.served_today >= self.state.goal_orders
+                 else "NEXT CUSTOMER")
+        self.button(label, (452, 634, 376, 53), "next_customer",
+                    PINK, WHITE, 19, border=None)
+
+    def day_summary(self):
+        results = self.state.day_results
+        average = round(sum(r["score"] for r in results) / len(results)) if results else 0
+        revenue = sum(r["earned"] for r in results)
+
+        self.panel((250, 126, 780, 587))
+        self.text("DAY COMPLETE!", 640, 169, 32, DARK_PINK, True, "center")
+        self.text(f"Day {self.state.day} is finished!",
+                  640, 232, 21, MUTED, align="center")
+
+        cards = (
+            ("PIZZAS SERVED", len(results)),
+            ("AVERAGE SCORE", f"{average}/100"),
+            ("REVENUE", f"${revenue}"),
+        )
+
+        for i, (label, value) in enumerate(cards):
+            x = 290 + i * 238
+            self.panel((x, 333, 220, 127), (255, 243, 231), 19, False)
+            self.text(label, x + 110, 352, 13, MUTED, True, "center")
+            self.text(str(value), x + 110, 397, 29, INK, True, "center")
+
+        self.text(f"Current reputation: {self.state.reputation}/100",
+                  640, 513, 20, INK, True, "center")
+        self.text("The ingredient shop will be added next.",
+                  640, 578, 16, MUTED, align="center")
+
         self.button("BACK TO MENU", (452, 634, 376, 53), "menu",
                     PINK, WHITE, 19, border=None)
 
@@ -436,7 +471,7 @@ class PizzaDay:
             "Select an ingredient, then click or drag on the pizza.",
             "UNDO removes the last topping; RESET clears the pizza.",
             "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
-            "After baking, SERVE PIZZA to receive your score.",
+            "After serving, continue to the next customer or finish the day.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 265 + i * 34, 16, INK)
@@ -448,6 +483,8 @@ class PizzaDay:
         self.header()
         if self.in_main_menu:
             self.menu()
+        elif self.state.day_complete:
+            self.day_summary()
         elif self.state.last_result is not None:
             self.result()
         else:
@@ -513,6 +550,10 @@ class PizzaDay:
         elif name == "serve" and not self.in_main_menu:
             self.holding = False
             serve(self.state)
+        elif name == "next_customer" and not self.in_main_menu:
+            advance_after_result(self.state, self.rng)
+            self.tool = "sauce"
+            self.holding = False
 
     def run(self):
         running = True

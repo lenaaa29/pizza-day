@@ -38,6 +38,11 @@ class GameState:
     money: int = 50
     reputation: int = 50
     last_result: dict | None = None
+    day: int = 1
+    served_today: int = 0
+    goal_orders: int = 4
+    day_results: list[dict] = field(default_factory=list)
+    day_complete: bool = False
 
 
 def new_game(relaxed: bool = True) -> GameState:
@@ -237,4 +242,18 @@ def serve(s: GameState) -> bool:
     s.money += result["earned"] - 5
     s.reputation = max(0, min(100, s.reputation + result["reputation_delta"]))
     s.last_result = result
+    s.served_today += 1
+    s.day_results.append(result)
     return True
+
+
+def advance_after_result(s: GameState, rng: random.Random) -> None:
+    if s.last_result is None or s.day_complete:
+        return
+
+    if s.served_today >= s.goal_orders:
+        s.day_complete = True
+        s.order = None
+    else:
+        s.last_result = None
+        next_customer(s, rng)
