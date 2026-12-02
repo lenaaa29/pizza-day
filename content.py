@@ -45,3 +45,29 @@ CUSTOMERS = [
 ]
 
 INITIAL_STOCK = 12
+RESTOCK_AMOUNT = 5
+
+RESTOCK_PRICES = {
+    "mushroom": 8,
+    "basil": 7,
+    "olive": 8,
+    "pepper": 9,
+    "pepperoni": 12,
+}
+
+
+@dataclass(frozen=True)
+class Upgrade:
+    name: str
+    price: int
+    description: str
+
+
+UPGRADES = {
+    "friendly_service": Upgrade(
+        "Friendly Service", 45, "+25 seconds of customer patience"
+    ),
+    "premium_ingredients": Upgrade(
+        "Premium Ingredients", 60, "+$3 earned per order"
+    ),
+}

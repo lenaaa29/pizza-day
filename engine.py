@@ -1,7 +1,10 @@
 import random
 from dataclasses import dataclass, field
 
-from content import CUSTOMERS, INGREDIENTS, INITIAL_STOCK
+from content import (
+    CUSTOMERS, INGREDIENTS, INITIAL_STOCK,
+    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES
+)
 
 
 @dataclass
@@ -43,6 +46,7 @@ class GameState:
     goal_orders: int = 4
     day_results: list[dict] = field(default_factory=list)
     day_complete: bool = False
+    upgrades: set[str] = field(default_factory=set)
 
 
 def new_game(relaxed: bool = True) -> GameState:
@@ -89,7 +93,9 @@ def generate_order(s: GameState, rng: random.Random) -> Order:
         # Keep at least two currently available options after the forbidden choice.
         forbidden = rng.choice(pool)
         desc = "Surprise me with at least two toppings! But no " + INGREDIENTS[forbidden].name.lower() + "."
-    patience = 185.0 if s.relaxed else 105.0
+    patience = (185.0 if s.relaxed else 105.0) + (
+        25.0 if "friendly_service" in s.upgrades else 0.0
+    )
     return Order(name, color, style, request, forbidden, desc, patience, patience)
 
 
@@ -216,7 +222,8 @@ def calculate_score(s: GameState) -> dict:
 
     tip = 4 if score >= 85 and s.order.remaining > 0 else 0
     base_price = 18 + 2 * len(set(toppings)) + max(0, (s.reputation - 50) // 15)
-    earned = round(base_price * (0.35 + 0.65 * score / 100)) + tip
+    earned = (round(base_price * (0.35 + 0.65 * score / 100)) + tip
+              + (3 if "premium_ingredients" in s.upgrades else 0))
     reputation_delta = 5 if score >= 85 else (2 if score >= 65 else -5)
 
     return {
@@ -257,3 +264,32 @@ def advance_after_result(s: GameState, rng: random.Random) -> None:
     else:
         s.last_result = None
         next_customer(s, rng)
+
+
+def buy_ingredient(s: GameState, ingredient: str) -> bool:
+    if not s.day_complete or ingredient not in RESTOCK_PRICES:
+        return False
+
+    price = RESTOCK_PRICES[ingredient]
+    if s.money < price:
+        return False
+
+    s.money -= price
+    s.inventory[ingredient] += RESTOCK_AMOUNT
+    return True
+
+
+def buy_upgrade(s: GameState, upgrade: str) -> bool:
+    if not s.day_complete or upgrade not in UPGRADES:
+        return False
+
+    if upgrade in s.upgrades:
+        return False
+
+    price = UPGRADES[upgrade].price
+    if s.money < price:
+        return False
+
+    s.money -= price
+    s.upgrades.add(upgrade)
+    return True

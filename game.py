@@ -7,11 +7,14 @@ from pathlib import Path
 
 import pygame
 
-from content import INTRO_MESSAGES, PALETTE, INGREDIENTS
+from content import (
+    INTRO_MESSAGES, PALETTE, INGREDIENTS,
+    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES
+)
 from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
     paint, place_topping, undo_topping, reset_pizza, start_baking,
-    stop_baking, serve, advance_after_result
+    stop_baking, serve, advance_after_result, buy_ingredient, buy_upgrade
 )
 
 
@@ -66,6 +69,7 @@ class PizzaDay:
         self.tool = "sauce"
         self.holding = False
         self.paint_at = 0.0
+        self.shop_visible = False
 
     def font(self, size: int, bold: bool = False):
         key = (size, bold)
@@ -416,12 +420,11 @@ class PizzaDay:
                              border_radius=7)
             self.text(f"{r[key]}/{maximum}", x, 476, 16, INK, True)
 
-        self.text(f"EARNED  +${r['earned']}", 425, 539, 21, GREEN, True, "center")
-        self.text(f"REPUTATION  {r['reputation_delta']:+}",
-                  850, 539, 21, DARK_PINK, True, "center")
+        self.text(f"EARNED  +${r['earned']}", 350, 522, 16, GREEN, True)
+        self.text("PREPARATION COST  -$5", 350, 551, 16, DARK_PINK, True)
+        self.text(f"NET PROFIT  +${r['earned'] - 5}", 350, 580, 16, INK, True)
+        self.text(f"REPUTATION  {r['reputation_delta']:+}", 735, 551, 16, DARK_PINK, True)
 
-        self.text(f"ORDER {self.state.served_today}/{self.state.goal_orders}",
-                  640, 596, 16, MUTED, align="center")
         label = ("FINISH DAY" if self.state.served_today >= self.state.goal_orders
                  else "NEXT CUSTOMER")
         self.button(label, (452, 634, 376, 53), "next_customer",
@@ -451,11 +454,59 @@ class PizzaDay:
 
         self.text(f"Current reputation: {self.state.reputation}/100",
                   640, 513, 20, INK, True, "center")
-        self.text("The ingredient shop will be added next.",
+        self.text("Restock ingredients and improve your shop.",
                   640, 578, 16, MUTED, align="center")
 
-        self.button("BACK TO MENU", (452, 634, 376, 53), "menu",
+        self.button("BACK TO MENU", (380, 634, 220, 53), "menu",
+                    WHITE, INK, 19, border=None)
+        self.button("OPEN SHOP", (680, 634, 220, 53), "shop",
                     PINK, WHITE, 19, border=None)
+
+    def shop(self):
+        self.panel((22, 112, 1236, 670))
+        self.text("THE LITTLE SHOP", 58, 143, 30, DARK_PINK, True)
+        self.text("Restock your pantry and make your pizzeria even better!",
+                  58, 191, 17, MUTED)
+
+        self.panel((48, 236, 580, 397), (255, 246, 238), 22, False)
+        self.panel((652, 236, 580, 397), (255, 246, 238), 22, False)
+
+        self.text("INGREDIENT RESTOCK", 75, 249, 17, DARK_PINK, True)
+
+        for i, key in enumerate(available_ingredients()):
+            y = 287 + i * 64
+            price = RESTOCK_PRICES[key]
+            stock = self.state.inventory[key]
+
+            self.ingredient_icon(key, 95, y + 20, 15)
+            self.text(INGREDIENTS[key].name, 125, y + 3, 17, INK, True)
+            self.text(f"In stock: {stock}", 125, y + 30, 13, MUTED)
+
+            self.button(f"+{RESTOCK_AMOUNT}  ${price}",
+                        (464, y + 2, 139, 43), "stock:" + key,
+                        font_size=16, enabled=self.state.money >= price)
+
+        self.text("SHOP UPGRADES", 679, 249, 17, DARK_PINK, True)
+
+        for i, (key, upgrade) in enumerate(UPGRADES.items()):
+            y = 287 + i * 140
+            owned = key in self.state.upgrades
+
+            self.panel((677, y, 526, 122), WHITE, 18, False)
+            self.text(upgrade.name, 697, y + 15, 20, INK, True)
+            self.text(upgrade.description, 697, y + 50, 14, MUTED)
+
+            label = "OWNED" if owned else f"BUY  ${upgrade.price}"
+            self.button(label, (1036, y + 76, 148, 38),
+                        "upgrade:" + key, font_size=14,
+                        enabled=not owned
+                        and self.state.money >= upgrade.price)
+
+        self.text(f"AVAILABLE MONEY: ${self.state.money}",
+                  58, 695, 22, DARK_PINK, True)
+
+        self.button("BACK TO SUMMARY", (916, 694, 282, 56),
+                    "summary", PINK, WHITE, 17, border=None)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -471,7 +522,7 @@ class PizzaDay:
             "Select an ingredient, then click or drag on the pizza.",
             "UNDO removes the last topping; RESET clears the pizza.",
             "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
-            "After serving, continue to the next customer or finish the day.",
+            "Finish four orders, then restock and upgrade in the shop.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 265 + i * 34, 16, INK)
@@ -483,6 +534,8 @@ class PizzaDay:
         self.header()
         if self.in_main_menu:
             self.menu()
+        elif self.shop_visible:
+            self.shop()
         elif self.state.day_complete:
             self.day_summary()
         elif self.state.last_result is not None:
@@ -532,9 +585,11 @@ class PizzaDay:
             self.tool = "sauce"
             self.holding = False
             self.in_main_menu = False
+            self.shop_visible = False
         elif name == "menu":
             self.holding = False
             self.in_main_menu = True
+            self.shop_visible = False
         elif name == "exit":
             pygame.event.post(pygame.event.Event(pygame.QUIT))
         elif name.startswith("tool:") and not self.in_main_menu:
@@ -554,6 +609,14 @@ class PizzaDay:
             advance_after_result(self.state, self.rng)
             self.tool = "sauce"
             self.holding = False
+        elif name == "shop" and self.state.day_complete:
+            self.shop_visible = True
+        elif name == "summary" and self.state.day_complete:
+            self.shop_visible = False
+        elif name.startswith("stock:") and self.shop_visible:
+            buy_ingredient(self.state, name.split(":", 1)[1])
+        elif name.startswith("upgrade:") and self.shop_visible:
+            buy_upgrade(self.state, name.split(":", 1)[1])
 
     def run(self):
         running = True
