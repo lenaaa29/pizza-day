@@ -23,6 +23,7 @@ PALETTE = {
 class Ingredient:
     name: str
     category: str
+    unlock_day: int = 1
 
 
 INGREDIENTS = {
@@ -31,6 +32,8 @@ INGREDIENTS = {
     "olive": Ingredient("Olive", "vegetable"),
     "pepper": Ingredient("Bell pepper", "vegetable"),
     "pepperoni": Ingredient("Pepperoni", "meat"),
+    "corn": Ingredient("Corn", "vegetable", 3),
+    "pineapple": Ingredient("Pineapple", "fruit", 4),
 }
 
 CUSTOMERS = [
@@ -53,6 +56,8 @@ RESTOCK_PRICES = {
     "olive": 8,
     "pepper": 9,
     "pepperoni": 12,
+    "corn": 9,
+    "pineapple": 11,
 }
 
 
@@ -70,4 +75,37 @@ UPGRADES = {
     "premium_ingredients": Upgrade(
         "Premium Ingredients", 60, "+$3 earned per order"
     ),
+}
+
+
+DAY_GOALS = {
+    1: 4,
+    2: 4,
+    3: 5,
+    4: 5,
+    5: 6,
+}
+
+DAY_EVENTS = {
+    1: "Grand Opening",
+    2: "Lunch Rush",
+    3: "Market Day",
+    4: "Busy Evening",
+    5: "Final Festival",
+}
+
+PATIENCE_MODIFIERS = {
+    1: 0,
+    2: -15,
+    3: 0,
+    4: -20,
+    5: -10,
+}
+
+EARNING_BONUSES = {
+    1: 0,
+    2: 0,
+    3: 2,
+    4: 0,
+    5: 4,
 }

@@ -9,12 +9,13 @@ import pygame
 
 from content import (
     INTRO_MESSAGES, PALETTE, INGREDIENTS,
-    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES
+    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES, DAY_EVENTS
 )
 from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
     paint, place_topping, undo_topping, reset_pizza, start_baking,
-    stop_baking, serve, advance_after_result, buy_ingredient, buy_upgrade
+    stop_baking, serve, advance_after_result, buy_ingredient, buy_upgrade,
+    start_next_day, finish_campaign
 )
 
 
@@ -278,6 +279,7 @@ class PizzaDay:
         self.panel((933, 112, 325, 511))
         self.text("TODAY'S CUSTOMER", 45, 140, 18, DARK_PINK, True)
         self.text("THE KITCHEN", 354, 140, 18, DARK_PINK, True)
+        self.text(DAY_EVENTS[self.state.day], 354, 170, 15, MUTED)
         self.text(f"ORDER {self.state.served_today + 1}/{self.state.goal_orders}",
                   887, 142, 15, MUTED, True, "right")
         self.text("INGREDIENTS", 958, 140, 18, DARK_PINK, True)
@@ -302,15 +304,15 @@ class PizzaDay:
                 pygame.draw.rect(self.canvas, color, (43, 575, int(242 * ratio), 18), border_radius=9)
         self.text("Choose an ingredient", 958, 166, 14, MUTED)
         self.text("TOPPINGS", 958, 207, 14, MUTED, True)
-        for i, key in enumerate(available_ingredients()):
-            yy = 238 + i * 49
+        for i, key in enumerate(available_ingredients(self.state.day)):
+            yy = 238 + i * 38
             stock = self.state.inventory[key]
-            self.button(INGREDIENTS[key].name, (951, yy, 285, 43),
-                        "tool:" + key, font_size=16,
+            self.button(INGREDIENTS[key].name, (951, yy, 285, 34),
+                        "tool:" + key, font_size=14,
                         selected=self.tool == key,
                         enabled=stock > 0 and self.state.pizza.status == "making")
-            self.ingredient_icon(key, 978, yy + 22, 12)
-            self.text(f"x{stock}", 1222, yy + 12, 14,
+            self.ingredient_icon(key, 978, yy + 17, 11)
+            self.text(f"x{stock}", 1222, yy + 8, 14,
               GREEN if stock > 0 else DARK_PINK, True, "right")
 
         stage = self.state.pizza.status
@@ -439,6 +441,8 @@ class PizzaDay:
         self.text("DAY COMPLETE!", 640, 169, 32, DARK_PINK, True, "center")
         self.text(f"Day {self.state.day} is finished!",
                   640, 232, 21, MUTED, align="center")
+        self.text(DAY_EVENTS[self.state.day],
+                  640, 268, 17, DARK_PINK, align="center")
 
         cards = (
             ("PIZZAS SERVED", len(results)),
@@ -459,7 +463,12 @@ class PizzaDay:
 
         self.button("BACK TO MENU", (380, 634, 220, 53), "menu",
                     WHITE, INK, 19, border=None)
-        self.button("OPEN SHOP", (680, 634, 220, 53), "shop",
+
+        if self.state.day == 5:
+            self.button("FINISH CAMPAIGN", (680, 634, 220, 53),
+                        "finish_campaign", PINK, WHITE, 16, border=None)
+        else:
+            self.button("OPEN SHOP", (680, 634, 220, 53), "shop",
                     PINK, WHITE, 19, border=None)
 
     def shop(self):
@@ -473,18 +482,18 @@ class PizzaDay:
 
         self.text("INGREDIENT RESTOCK", 75, 249, 17, DARK_PINK, True)
 
-        for i, key in enumerate(available_ingredients()):
-            y = 287 + i * 64
+        for i, key in enumerate(available_ingredients(self.state.day)):
+            y = 287 + i * 46
             price = RESTOCK_PRICES[key]
             stock = self.state.inventory[key]
 
-            self.ingredient_icon(key, 95, y + 20, 15)
-            self.text(INGREDIENTS[key].name, 125, y + 3, 17, INK, True)
-            self.text(f"In stock: {stock}", 125, y + 30, 13, MUTED)
+            self.ingredient_icon(key, 95, y + 14, 12)
+            self.text(INGREDIENTS[key].name, 125, y, 15, INK, True)
+            self.text(f"In stock: {stock}", 125, y + 20, 12, MUTED)
 
             self.button(f"+{RESTOCK_AMOUNT}  ${price}",
-                        (464, y + 2, 139, 43), "stock:" + key,
-                        font_size=16, enabled=self.state.money >= price)
+                        (464, y, 139, 37), "stock:" + key,
+                        font_size=15, enabled=self.state.money >= price)
 
         self.text("SHOP UPGRADES", 679, 249, 17, DARK_PINK, True)
 
@@ -505,8 +514,28 @@ class PizzaDay:
         self.text(f"AVAILABLE MONEY: ${self.state.money}",
                   58, 695, 22, DARK_PINK, True)
 
-        self.button("BACK TO SUMMARY", (916, 694, 282, 56),
-                    "summary", PINK, WHITE, 17, border=None)
+        self.button("BACK TO SUMMARY", (660, 694, 252, 56),
+                    "summary", PINK, WHITE, 16, border=None)
+        self.button("NEXT DAY", (936, 694, 262, 56),
+                    "next_day", PINK, WHITE, 18, border=None)
+
+    def campaign_result(self):
+        self.panel((250, 126, 780, 587))
+
+        self.text("PIZZA DAY COMPLETE!", 640, 166, 29,
+                  DARK_PINK, True, "center")
+        self.text("You made it through all five days!",
+                  640, 226, 20, MUTED, align="center")
+
+        self.pizza(640, 369, 105, pizza=self.menu_pizza, decor=True)
+
+        self.text(f"FINAL MONEY  ${self.state.money}",
+                  640, 502, 21, INK, True, "center")
+        self.text(f"FINAL REPUTATION  {self.state.reputation}/100",
+                  640, 544, 21, INK, True, "center")
+
+        self.button("BACK TO MENU", (452, 634, 376, 53), "menu",
+                    PINK, WHITE, 19, border=None)
 
     def help_panel(self):
         layer = pygame.Surface((W, H), pygame.SRCALPHA)
@@ -522,7 +551,7 @@ class PizzaDay:
             "Select an ingredient, then click or drag on the pizza.",
             "UNDO removes the last topping; RESET clears the pizza.",
             "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
-            "Finish four orders, then restock and upgrade in the shop.",
+            "Finish each day, shop, and complete all five days!",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 265 + i * 34, 16, INK)
@@ -534,6 +563,8 @@ class PizzaDay:
         self.header()
         if self.in_main_menu:
             self.menu()
+        elif self.state.campaign_complete:
+            self.campaign_result()
         elif self.shop_visible:
             self.shop()
         elif self.state.day_complete:
@@ -617,6 +648,14 @@ class PizzaDay:
             buy_ingredient(self.state, name.split(":", 1)[1])
         elif name.startswith("upgrade:") and self.shop_visible:
             buy_upgrade(self.state, name.split(":", 1)[1])
+        elif name == "next_day" and self.shop_visible:
+            if start_next_day(self.state, self.rng):
+                self.shop_visible = False
+                self.tool = "sauce"
+                self.holding = False
+        elif name == "finish_campaign" and self.state.day_complete:
+            if finish_campaign(self.state):
+                self.shop_visible = False
 
     def run(self):
         running = True

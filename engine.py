@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 
 from content import (
     CUSTOMERS, INGREDIENTS, INITIAL_STOCK,
-    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES
+    RESTOCK_AMOUNT, RESTOCK_PRICES, UPGRADES,
+    DAY_GOALS, PATIENCE_MODIFIERS, EARNING_BONUSES
 )
 
 
@@ -35,7 +36,8 @@ class GameState:
     order: Order | None = None
     inventory: dict[str, int] = field(
         default_factory=lambda: {
-            key: INITIAL_STOCK for key in INGREDIENTS
+            key: INITIAL_STOCK if INGREDIENTS[key].unlock_day == 1 else 0
+            for key in INGREDIENTS
         }
     )
     money: int = 50
@@ -47,20 +49,24 @@ class GameState:
     day_results: list[dict] = field(default_factory=list)
     day_complete: bool = False
     upgrades: set[str] = field(default_factory=set)
+    campaign_complete: bool = False
 
 
 def new_game(relaxed: bool = True) -> GameState:
     return GameState(relaxed=relaxed)
 
 
-def available_ingredients() -> list[str]:
-    return list(INGREDIENTS)
+def available_ingredients(day: int = 1) -> list[str]:
+    return [
+        key for key in INGREDIENTS
+        if INGREDIENTS[key].unlock_day <= day
+    ]
 
 
 def generate_order(s: GameState, rng: random.Random) -> Order:
     """Generate a varied order from the current ingredient catalogue."""
     name, color = rng.choice(CUSTOMERS)
-    pool = available_ingredients()
+    pool = available_ingredients(s.day)
     veg = [k for k in pool if INGREDIENTS[k].category == "vegetable"]
     styles = ["plain"]
     if pool:
@@ -95,7 +101,7 @@ def generate_order(s: GameState, rng: random.Random) -> Order:
         desc = "Surprise me with at least two toppings! But no " + INGREDIENTS[forbidden].name.lower() + "."
     patience = (185.0 if s.relaxed else 105.0) + (
         25.0 if "friendly_service" in s.upgrades else 0.0
-    )
+    ) + PATIENCE_MODIFIERS[s.day]
     return Order(name, color, style, request, forbidden, desc, patience, patience)
 
 
@@ -107,7 +113,6 @@ def next_customer(s: GameState, rng: random.Random) -> None:
 def tick(s: GameState, dt: float) -> None:
     if s.order is not None:
         dt = max(0.0, min(dt, 0.15))
-        s.order.remaining = max(0.0, s.order.remaining - dt)
         s.order.remaining = max(0.0, s.order.remaining - dt)
         if s.pizza.status == "baking":
             s.pizza.bake_seconds = min(11.0, s.pizza.bake_seconds + dt)
@@ -223,7 +228,8 @@ def calculate_score(s: GameState) -> dict:
     tip = 4 if score >= 85 and s.order.remaining > 0 else 0
     base_price = 18 + 2 * len(set(toppings)) + max(0, (s.reputation - 50) // 15)
     earned = (round(base_price * (0.35 + 0.65 * score / 100)) + tip
-              + (3 if "premium_ingredients" in s.upgrades else 0))
+              + (3 if "premium_ingredients" in s.upgrades else 0)
+              + EARNING_BONUSES[s.day])
     reputation_delta = 5 if score >= 85 else (2 if score >= 65 else -5)
 
     return {
@@ -270,6 +276,9 @@ def buy_ingredient(s: GameState, ingredient: str) -> bool:
     if not s.day_complete or ingredient not in RESTOCK_PRICES:
         return False
 
+    if ingredient not in available_ingredients(s.day):
+        return False
+
     price = RESTOCK_PRICES[ingredient]
     if s.money < price:
         return False
@@ -292,4 +301,31 @@ def buy_upgrade(s: GameState, upgrade: str) -> bool:
 
     s.money -= price
     s.upgrades.add(upgrade)
+    return True
+
+
+def start_next_day(s: GameState, rng: random.Random) -> bool:
+    if not s.day_complete or s.day >= 5 or s.campaign_complete:
+        return False
+
+    s.day += 1
+    s.served_today = 0
+    s.goal_orders = DAY_GOALS[s.day]
+    s.day_results.clear()
+    s.day_complete = False
+    s.last_result = None
+
+    for key in available_ingredients(s.day):
+        if INGREDIENTS[key].unlock_day == s.day:
+            s.inventory[key] += INITIAL_STOCK
+
+    next_customer(s, rng)
+    return True
+
+
+def finish_campaign(s: GameState) -> bool:
+    if not s.day_complete or s.day != 5:
+        return False
+
+    s.campaign_complete = True
     return True
