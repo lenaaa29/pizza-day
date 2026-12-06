@@ -1,5 +1,7 @@
+import json
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
 
 from content import (
     CUSTOMERS, INGREDIENTS, INITIAL_STOCK,
@@ -329,3 +331,41 @@ def finish_campaign(s: GameState) -> bool:
 
     s.campaign_complete = True
     return True
+
+
+SAVE_FILE = Path(__file__).with_name("savegame.json")
+
+
+def save_game(s: GameState) -> None:
+    data = asdict(s)
+    data["upgrades"] = sorted(s.upgrades)
+
+    temporary = SAVE_FILE.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    temporary.replace(SAVE_FILE)
+
+
+def load_game() -> GameState | None:
+    if not SAVE_FILE.exists():
+        return None
+
+    try:
+        data = json.loads(SAVE_FILE.read_text(encoding="utf-8"))
+
+        pizza = data["pizza"]
+        pizza["toppings"] = [tuple(t) for t in pizza["toppings"]]
+        data["pizza"] = Pizza(**pizza)
+
+        if data["order"] is not None:
+            order = data["order"]
+            order["color"] = tuple(order["color"])
+            order["request"] = tuple(order["request"])
+            data["order"] = Order(**order)
+
+        data["upgrades"] = set(data["upgrades"])
+
+        return GameState(**data)
+
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    
