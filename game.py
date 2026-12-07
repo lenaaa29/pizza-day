@@ -15,7 +15,7 @@ from engine import (
     Pizza, new_game, next_customer, tick, available_ingredients,
     paint, place_topping, undo_topping, reset_pizza, start_baking,
     stop_baking, serve, advance_after_result, buy_ingredient, buy_upgrade,
-    start_next_day, finish_campaign
+    start_next_day, finish_campaign, save_game, load_game
 )
 
 
@@ -71,6 +71,10 @@ class PizzaDay:
         self.holding = False
         self.paint_at = 0.0
         self.shop_visible = False
+        self.save_available = load_game() is not None
+        self.session_started = False
+        self.confirm_new = False
+        self.save_elapsed = 0.0
 
     def font(self, size: int, bold: bool = False):
         key = (size, bold)
@@ -255,12 +259,29 @@ class PizzaDay:
         self.pizza(980, 367, 148, pizza=self.menu_pizza, decor=True)
         self.text("100% handmade pizza magic", 979, 553, 19, DARK_PINK, True, "center")
         self.button("NEW GAME", (96, 506, 255, 58), "new", PINK, WHITE, 21, border=None)
+        self.button("CONTINUE", (365, 506, 255, 58), "continue", WHITE, INK, 21, enabled=self.save_available)
         self.text("DIFFICULTY", 96, 601, 14, MUTED, True)
         self.button("RELAXED", (96, 627, 130, 43), "relaxed", selected=self.menu_relaxed, font_size=15)
         self.button("BUSY SHOP", (237, 627, 130, 43), "challenge", selected=not self.menu_relaxed, font_size=15)
         self.button("HOW TO PLAY", (96, 694, 174, 44), "help", WHITE, font_size=12)
         self.button("EXIT", (280, 694, 87, 44), "exit", WHITE, font_size=12)
         self.text("Pygame  |  mouse controls  |  5-day challenge", 773, 679, 15, MUTED)
+
+    def confirm_panel(self):
+        layer = pygame.Surface((W, H), pygame.SRCALPHA)
+        layer.fill((65, 48, 50, 145))
+        self.canvas.blit(layer, (0, 0))
+
+        self.panel((345, 245, 590, 290), WHITE, 25)
+        self.text("START A NEW GAME?", 640, 285, 27,
+                  DARK_PINK, True, "center")
+        self.text("Your current saved campaign will be replaced.",
+                  640, 354, 17, MUTED, align="center")
+
+        self.button("CANCEL", (390, 438, 245, 55),
+                    "cancel_new", WHITE, INK, 18)
+        self.button("NEW GAME", (645, 438, 245, 55),
+                    "confirm_new", PINK, WHITE, 18, border=None)
 
     def header(self):
         self.panel((21, 17, 1238, 77), WHITE, 24, shadow=False)
@@ -383,8 +404,7 @@ class PizzaDay:
                 or self.state.pizza.cheese
             ) and self.state.pizza.status == "making", font_size=16)
         if stage == "ready":
-            self.button("SERVE PIZZA", (1003, 682, 224, 64), "serve",
-                        GREEN, WHITE, 21, border=None)
+            self.button("SERVE PIZZA", (1003, 682, 224, 64), "serve", GREEN, WHITE, 21, border=None)
         else:
             self.text("Bake near 5.5s for a golden pizza!", 958, 746, 13, MUTED)
 
@@ -544,14 +564,14 @@ class PizzaDay:
         self.panel((255, 161, 770, 480), WHITE, 24)
         self.text("HOW TO PLAY", 640, 194, 32, DARK_PINK, True, "center")
         lines = (
-            "Choose RELAXED or BUSY SHOP in the main menu.",
-            "Select NEW GAME to enter your kitchen.",
-            "Use MENU or Esc to return to the main menu.",
-            "Read the customer order and watch the patience bar.",
-            "Select an ingredient, then click or drag on the pizza.",
-            "UNDO removes the last topping; RESET clears the pizza.",
-            "BAKE PIZZA starts the oven; STOP OVEN takes it out.",
-            "Finish each day, shop, and complete all five days!",
+            "Choose RELAXED or BUSY SHOP to set the difficulty.",
+            "NEW GAME starts a campaign; CONTINUE loads your saved game.",
+            "Select sauce, cheese or toppings, then click or drag on the pizza.",
+            "UNDO removes the last topping; RESET clears the uncooked pizza.",
+            "BAKE PIZZA starts the oven; STOP OVEN takes the pizza out.",
+            "SERVE PIZZA to earn money and reputation based on your score.",
+            "Complete daily orders, restock and buy upgrades in the shop.",
+            "Finish all five days! MENU pauses and saves your progress.",
         )
         for i, line in enumerate(lines):
             self.text(line, 309, 265 + i * 34, 16, INK)
@@ -576,6 +596,9 @@ class PizzaDay:
         if self.help_visible:
             self.buttons.clear()
             self.help_panel()
+        if self.confirm_new:
+            self.buttons.clear()
+            self.confirm_panel()
         scaled = pygame.transform.smoothscale(self.canvas, WINDOW_SIZE)
         self.display.blit(scaled, (0, 0))
         pygame.display.flip()
@@ -601,8 +624,18 @@ class PizzaDay:
             place_topping(self.state, self.tool, dx / radius, dy / radius)
         return True
 
+    def autosave(self):
+        if self.session_started:
+            save_game(self.state)
+            self.save_available = True
+            self.save_elapsed = 0.0
+
     def action(self, name):
-        if name == "help":
+        if name == "cancel_new":
+            self.confirm_new = False
+        elif self.confirm_new and name != "confirm_new":
+            return
+        elif name == "help":
             self.help_visible = not self.help_visible
         elif self.help_visible:
             return
@@ -610,17 +643,35 @@ class PizzaDay:
             self.menu_relaxed = True
         elif name == "challenge" and self.in_main_menu:
             self.menu_relaxed = False
-        elif name == "new" and self.in_main_menu:
+        elif name == "new" and self.in_main_menu and self.save_available:
+            self.confirm_new = True
+        elif name in ("new", "confirm_new") and self.in_main_menu:
             self.state = new_game(self.menu_relaxed)
             next_customer(self.state, self.rng)
             self.tool = "sauce"
             self.holding = False
             self.in_main_menu = False
             self.shop_visible = False
+            self.confirm_new = False
+            self.session_started = True
+            self.autosave()
+        elif name == "continue" and self.in_main_menu:
+            saved = load_game()
+            if saved is not None:
+                self.state = saved
+                self.in_main_menu = False
+                self.shop_visible = saved.day_complete and not saved.campaign_complete
+                self.help_visible = False
+                self.tool = "sauce"
+                self.holding = False
+                self.session_started = True
+            else:
+                self.save_available = False
         elif name == "menu":
             self.holding = False
             self.in_main_menu = True
             self.shop_visible = False
+            self.autosave()
         elif name == "exit":
             pygame.event.post(pygame.event.Event(pygame.QUIT))
         elif name.startswith("tool:") and not self.in_main_menu:
@@ -656,6 +707,10 @@ class PizzaDay:
         elif name == "finish_campaign" and self.state.day_complete:
             if finish_campaign(self.state):
                 self.shop_visible = False
+        if (name in ("undo", "reset", "bake", "stop", "serve",
+                     "next_customer", "next_day", "finish_campaign")
+                or name.startswith(("stock:", "upgrade:"))):
+            self.autosave()
 
     def run(self):
         running = True
@@ -664,12 +719,18 @@ class PizzaDay:
             if (not self.in_main_menu and not self.help_visible
                 and self.state.last_result is None):
                 tick(self.state, dt)
+                self.save_elapsed += dt
+                if self.save_elapsed >= 15.0:
+                    self.autosave()
             self.mouse = self.to_virtual(pygame.mouse.get_pos())
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
+                    self.autosave()
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                    if self.help_visible:
+                    if self.confirm_new:
+                        self.confirm_new = False
+                    elif self.help_visible:
                         self.help_visible = False
                     elif not self.in_main_menu:
                         self.action("menu")
@@ -690,6 +751,8 @@ class PizzaDay:
                             self.apply_canvas(self.to_virtual(event.pos))
                             self.paint_at = now
                 elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                    if self.holding:
+                        self.autosave()
                     self.holding = False
             self.draw()
         pygame.quit()
