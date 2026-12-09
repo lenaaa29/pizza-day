@@ -326,27 +326,27 @@ class PizzaDay:
         self.text("Choose an ingredient", 958, 166, 14, MUTED)
         self.text("TOPPINGS", 958, 207, 14, MUTED, True)
         for i, key in enumerate(available_ingredients(self.state.day)):
-            yy = 238 + i * 38
+            yy = 230 + i * 33
             stock = self.state.inventory[key]
-            self.button(INGREDIENTS[key].name, (951, yy, 285, 34),
-                        "tool:" + key, font_size=14,
+            self.button(INGREDIENTS[key].name, (951, yy, 285, 31),
+                        "tool:" + key, font_size=13,
                         selected=self.tool == key,
                         enabled=stock > 0 and self.state.pizza.status == "making")
-            self.ingredient_icon(key, 978, yy + 17, 11)
-            self.text(f"x{stock}", 1222, yy + 8, 14,
+            self.ingredient_icon(key, 978, yy + 15, 10)
+            self.text(f"x{stock}", 1222, yy + 6, 13,
               GREEN if stock > 0 else DARK_PINK, True, "right")
 
         stage = self.state.pizza.status
         if stage == "making":
-            self.button("BAKE PIZZA", (951, 505, 285, 47), "bake",
-                        PINK, WHITE, 17, border=None,
+            self.button("BAKE PIZZA", (951, 472, 285, 40), "bake",
+                        PINK, WHITE, 16, border=None,
                         enabled=self.state.pizza.sauce >= 0.2
                         and self.state.pizza.cheese >= 0.2)
             if self.state.pizza.sauce < 0.2 or self.state.pizza.cheese < 0.2:
                 self.text("Add sauce and cheese before baking.",
-                          958, 563, 12, MUTED)
+                          958, 522, 12, MUTED)
             else:
-                self.text("Ready for the oven!", 958, 563, 14, GREEN)
+                self.text("Ready for the oven!", 958, 522, 14, GREEN)
         elif stage in ("baking", "ready"):
             seconds = self.state.pizza.bake_seconds
             progress = min(1.0, seconds / 11.0)
@@ -362,24 +362,24 @@ class PizzaDay:
                 oven_label = "OVERBAKED"
 
             if stage == "baking":
-                self.button("STOP OVEN", (951, 489, 285, 43), "stop",
+                self.button("STOP OVEN", (951, 472, 285, 40), "stop",
                             PINK, WHITE, 16, border=None)
             else:
-                self.text("PIZZA READY", 958, 492, 19, GREEN, True)
+                self.text("PIZZA READY", 958, 478, 19, GREEN, True)
 
-            self.text(f"{seconds:.1f}s / 11s", 958, 545, 15, MUTED)
-            self.text(oven_label, 1228, 545, 14, oven_color, True, "right")
+            self.text(f"{seconds:.1f}s / 11s", 958, 522, 14, MUTED)
+            self.text(oven_label, 1228, 522, 14, oven_color, True, "right")
 
             pygame.draw.rect(self.canvas, (239, 225, 217),
-                             (951, 584, 285, 12), border_radius=6)
+                             (951, 548, 285, 10), border_radius=5)
 
             if progress > 0:
                 pygame.draw.rect(self.canvas, oven_color,
-                                 (951, 584, int(285 * progress), 12), border_radius=6)
+                                 (951, 548, int(285 * progress), 10), border_radius=5)
 
             ideal_x = 951 + int(285 * 5.5 / 11.0)
             pygame.draw.line(self.canvas, INK,
-                             (ideal_x, 580), (ideal_x, 600), 3)
+                             (ideal_x, 544), (ideal_x, 562), 3)
         self.panel((22, 637, 1236, 145), WHITE, 24)
         self.text("MAKE YOUR PIZZA", 46, 651, 16, DARK_PINK, True)
         self.button("SAUCE", (46, 687, 111, 56), "tool:sauce",
@@ -542,17 +542,17 @@ class PizzaDay:
     def campaign_result(self):
         self.panel((250, 126, 780, 587))
 
-        self.text("PIZZA DAY COMPLETE!", 640, 166, 29,
+        self.text("PIZZA DAY COMPLETE!", 640, 185, 29,
                   DARK_PINK, True, "center")
         self.text("You made it through all five days!",
-                  640, 226, 20, MUTED, align="center")
+                  640, 230, 20, MUTED, align="center")
 
-        self.pizza(640, 369, 105, pizza=self.menu_pizza, decor=True)
+        self.pizza(640, 393, 105, pizza=self.menu_pizza, decor=True)
 
         self.text(f"FINAL MONEY  ${self.state.money}",
-                  640, 502, 21, INK, True, "center")
+                  640, 549, 21, INK, True, "center")
         self.text(f"FINAL REPUTATION  {self.state.reputation}/100",
-                  640, 544, 21, INK, True, "center")
+                  640, 579, 21, INK, True, "center")
 
         self.button("BACK TO MENU", (452, 634, 376, 53), "menu",
                     PINK, WHITE, 19, border=None)
